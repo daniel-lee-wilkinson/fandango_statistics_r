@@ -1,0 +1,173 @@
+---
+title: "Investigative Statistical Analysis - Analyzing Accuracy in Data Presentation"
+output: html_notebook
+---
+
+# Did Fandango Inflate Movie Ratings?
+
+In 2015 an investigative journalist, Walt Hickey, analysed movie ratings data and found that the ratings on Fandango were biased and dishonest. The ratings are on a scale of 0 to 5 and scores on Fandango were almost always rounded up half a score. The distribution of scores on Fandango vs on the rating website are shown in the below figure.
+
+<img src="./s1gp_actual_vs_displayed.png" alt="My Image" width="400" align="center" />
+
+The question now is, did Fandango change its rating system after Hickey's analysis?
+
+
+```{r set-up}
+library(tidyverse)
+library(DescTools)
+library(reticulate)
+```
+
+```{r read_data}
+
+score_comp <- read_csv("fandango_score_comparison.csv")
+print("Scores Compmarison structure:")
+str(score_comp)
+
+ratings <- read_csv("movie_ratings_16_17.csv")
+print("Ratings structure: ")
+str(ratings)
+
+```
+
+
+```{r}
+score_selected_cols <- c("FILM","Fandango_Stars","Fandango_Ratingvalue","Fandango_votes","Fandango_Difference")
+
+score_comp %>%
+  select(score_selected_cols) %>% nrow()
+
+ratings_selected_cols <- c("movie","year","fandango")
+
+ratings %>% select(ratings_selected_cols) %>% nrow()
+```
+
+The population is all movies scored on Fandango's website.
+
+The score_compy movies were selected only if there were at least 30 reviews on Fandango's website and tickets must have been on sale in 2015.This requirement means that the sampling was not random. The ratings dataset had the following limitations: the movie must have been released in 2016 or later and it must have had a "considerable number of votes and reviews", though that is not quantified. These requirements lead to both non-randomness and temporal effects.
+
+The movies in score_comp had a lower chance of being selected randomly in ratings because most of the most popular movies were released after those in score_comp. 
+
+Both datasets are subject to temporal trends, and are unlikely to be representative of the population. Our conclusions cannot be generalised to every other year.
+
+New goal: did Fandango's rating system change between 2015 and 2016?
+
+Is the 2015 Fandango data accurate compared to the review's website? 
+
+```{r}
+
+set.seed(1)
+sample_n(ratings, size = 10)
+
+```
+As of 2026, the ratings on IMDB have changed slightly in many of the randomly selected titles.
+
+
+# Isolating Samples We Need
+
+- all Fandango's ratings for popular movies released in 2015
+- all Fandango's ratings for popular movies released in 2016
+
+"Popular" is defined as having at least 30 ratings on Fandango's website at the time of data collection. This definition was already applied in the ratings dataset.
+
+```{r}
+films <- score_comp$FILM
+
+film_years <- films %>% str_sub(-5, -2)
+
+score_comp$film_year <- film_years
+unique(score_comp$film_year)
+
+```
+# Comparing Distribution Shapes for 2015 and 2016
+```{r}
+films_2015 <- score_comp %>% filter(film_year == "2015")
+films_2016 <- score_comp %>% filter(film_year == "2016")
+
+score_comp %>%
+  group_by(film_year) %>% 
+  summarize(Freq = n())
+
+films_2014 <- score_comp %>% filter(film_year == "2014")
+
+# this dataset does NOT contain any films from 2016. Only 2014 and 2015.
+
+# 2014 has 17 movies, and 2015 has 129 movies.
+```
+
+# Comparing Distribution Shapes for 2015 and 2016
+
+```{r}
+ggplot(films_2015, aes(x = Fandango_Ratingvalue)) + 
+  geom_density() + 
+  labs(x = "Fandango Rating") +    
+  scale_x_continuous(
+    limits = c(0, 5), 
+    breaks = seq(0, 5, by = 0.5)
+  )
+```
+
+```{r}
+ggplot(score_comp, aes(x = Fandango_Ratingvalue, group = film_year, col=film_year)) + 
+  geom_density() + 
+  labs(x = "Fandango Rating") +    
+  scale_x_continuous(
+    limits = c(0, 5), 
+    breaks = seq(0, 5, by = 0.5)
+  )
+```
+
+The 2015 curve is left-skewed, whereas 2014 is left-skewed with 2 peaks. Both tend to have mostly high review scores, with 2014 having slightly lower scores. However, since there are only 17 movies in 2014, the curve is not likely to be representative of that year.
+
+# Comparing Relative Frequencies
+
+```{r}
+score_comp %>% 
+  select(FILM, film_year, Fandango_Stars) %>%
+  # Count the occurrences of each star rating within each year
+  count(film_year, Fandango_Stars) %>%
+  # Group by year to find the yearly total
+  group_by(film_year) %>%
+  # Calculate the relative percentage
+  mutate(percentage = (n / sum(n)) * 100) %>%
+  # Optional: Format for better readability
+  mutate(percentage = round(percentage, 2))
+
+# statistics per year
+tapply(score_comp$Fandango_Stars, score_comp$film_year, summary)
+  
+  
+```
+
+The only difference in Fandango_Stars is seen in the mean which differs in 2014 at 4.118 and lower in 2015 (4.085). The other statistics are the same between years. The 2015 data is more representative of the population, and the 2014 sample is too small to draw a meaningful conclusion.
+
+# Determining the Direction of the Change
+```{r}
+score_comp %>%
+  select(film_year, Fandango_Stars) %>%
+  group_by(film_year) %>%
+  summarise(mode = DescTools::Mode(Fandango_Stars))
+# both years have the same mode of 4.5
+```
+
+```
+
+
+```{r}
+# create a data table of all summary statistics (mean, mode, medians)
+modes = c(4.5, 4.5)
+means = c(4.118, 4.085)
+medians = c(4,4)
+years = c("2014", "2015")
+df = data.frame(years, means, medians, modes)
+df_long <- reshape2::melt(df)
+ggplot(df_long, aes(x=variable, y=value, fill=years))+
+geom_bar(position="dodge",stat="identity") + 
+labs(y="Fandango Score") + theme_minimal() + coord_flip() + 
+lims(y = c(0,5))
+
+```
+
+
+
+
